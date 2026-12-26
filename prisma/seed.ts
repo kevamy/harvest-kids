@@ -153,6 +153,8 @@ export async function seed(base: PrismaClient, stockage: Stockage) {
   let cultesCrees = 0;
   let historiques = 0;
   let episodesInfirmerie = 0;
+  /** Churches without a new episode, and why: slug and role only, no personal data. */
+  const episodesSautes: { eglise: string; raison: string }[] = [];
   for (const [i, eglise] of EGLISES_DEMO.entries()) {
     const egliseId = ids[eglise.cle]!;
     const dansEglise: DansEglise = (fn, options) => withEglise(base, egliseId, fn, options);
@@ -181,12 +183,19 @@ export async function seed(base: PrismaClient, stockage: Stockage) {
       );
       // Lot 3: an infirmerie episode, a phone call and a parent call in that history, also
       // added where the lot 2 history already exists. Call screens are paired by the ADMIN.
-      episodesInfirmerie += Number(
-        await semerEpisodeInfirmerie(dansEglise, egliseId, {
-          accueil,
-          infirmerie: parEmail("infirmerie") ?? responsable,
-        }),
-      );
+      const raison = await semerEpisodeInfirmerie(dansEglise, egliseId, {
+        accueil,
+        infirmerie: parEmail("infirmerie") ?? responsable,
+      });
+      if (raison === null) episodesInfirmerie += 1;
+      else episodesSautes.push({ eglise: eglise.slug, raison });
+    } else {
+      // The accounts exist (created above when missing): their membership is deactivated.
+      const inactifs = [!accueil && "accueil", !responsable && "responsable"].filter(Boolean);
+      episodesSautes.push({
+        eglise: eglise.slug,
+        raison: `accès désactivé dans cette église : ${inactifs.join(", ")}`,
+      });
     }
   }
 
@@ -198,6 +207,7 @@ export async function seed(base: PrismaClient, stockage: Stockage) {
     cultesCrees,
     historiques,
     episodesInfirmerie,
+    episodesSautes,
   };
 }
 
@@ -212,6 +222,9 @@ async function main() {
     console.log(
       `Données de démonstration prêtes : ${resultat.eglises} églises, ${resultat.comptesCrees} comptes et ${resultat.familles} familles créés, ${resultat.telephonesRepares} numéros de tuteur réparés, ${resultat.cultesCrees} cultes de démonstration, ${resultat.historiques} sessions passées et ${resultat.episodesInfirmerie} épisodes d'infirmerie ajoutés.`,
     );
+    for (const { eglise, raison } of resultat.episodesSautes) {
+      console.log(`Épisode d'infirmerie non ajouté pour ${eglise} : ${raison}.`);
+    }
   } finally {
     await base.$disconnect();
   }
