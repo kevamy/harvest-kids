@@ -398,19 +398,21 @@ async function ecrireHistorique(
   return true;
 }
 
+export const EPISODE_DEJA_PRESENT = "épisode déjà présent";
+
 /**
  * Lot 3, added to last Sunday's session (also on a base where the lot 2 history already
  * exists): the first child checked in went to the infirmerie with his monitor, was received
  * there, his main contact was phoned (logged, reached) and called to the screen; the parent
  * came, the child went back to class (PRESENT, confirmed again by his monitor), then was
  * collected as before. Same shapes as the lot 3 services, times from the session's start.
- * Returns false when the session is missing or the episode is already there.
+ * Returns null when added, otherwise why it was not (for the seed's log: no personal data).
  */
 export async function semerEpisodeInfirmerie(
   dansEglise: DansEglise,
   egliseId: string,
   acteurs: { accueil: string; infirmerie: string },
-): Promise<boolean> {
+): Promise<string | null> {
   const sessionId = idSessionHistorique(egliseId);
   // About twenty round trips: well under 5 s, but Neon from a GitHub runner is slow.
   const delai = { timeout: HISTORIQUE_TIMEOUT_MS };
@@ -428,10 +430,11 @@ export async function semerEpisodeInfirmerie(
       WHERE p."sessionId" = ${sessionId} AND p."retraitExceptionnelId" IS NULL
       ORDER BY p."checkinLe", p.id
       LIMIT 1`;
-    if (!cible?.moniteur) return false;
+    if (!cible) return "session passée absente ou sans présence utilisable";
+    if (!cible.moniteur) return "aucun moniteur dans la classe de la session passée";
     const [deja] = await tx.$queryRaw<{ n: number }[]>`
       SELECT count(*)::int AS n FROM "Appel" WHERE "presenceId" = ${cible.presenceId}`;
-    if (deja!.n > 0) return false;
+    if (deja!.n > 0) return EPISODE_DEJA_PRESENT;
 
     const { presenceId, classeId, moniteur } = cible;
     // Every time below: the session's start plus a number of minutes, computed by PostgreSQL.
@@ -567,6 +570,6 @@ export async function semerEpisodeInfirmerie(
           "enSalleLe" = s.debut + interval '37 minutes'
       FROM "Session" s
       WHERE p.id = ${presenceId} AND s.id = p."sessionId"`;
-    return true;
+    return null;
   }, delai);
 }

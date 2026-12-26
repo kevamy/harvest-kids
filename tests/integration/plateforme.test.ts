@@ -23,7 +23,12 @@ import {
 import { lireParametres } from "@/server/parametres";
 import { EGLISES_DEMO, seed } from "../../prisma/seed";
 import { BROUILLONS } from "../../prisma/seed-familles";
-import { CULTE_DEMO, FAMILLES_HISTORIQUE, idSessionHistorique } from "../../prisma/seed-sessions";
+import {
+  CULTE_DEMO,
+  EPISODE_DEJA_PRESENT,
+  FAMILLES_HISTORIQUE,
+  idSessionHistorique,
+} from "../../prisma/seed-sessions";
 import { type Client, connecter, creerEglise, enEglise, viderBase } from "./support/db";
 import { urlsDeTest } from "./support/urls";
 
@@ -405,6 +410,7 @@ describe("seed de démonstration", () => {
       cultesCrees: 0,
       historiques: 0,
       episodesInfirmerie: 0,
+      episodesSautes: EGLISES_DEMO.map((e) => ({ eglise: e.slug, raison: EPISODE_DEJA_PRESENT })),
     });
 
     // A database seeded before the ten-digit numbers (Neon): the seed repairs them, once.
@@ -437,6 +443,20 @@ describe("seed de démonstration", () => {
     expect((await numeros()).some((t) => t.telephone?.length === 13)).toBe(true);
     expect((await seed(base, stockage)).telephonesRepares).toBe(anciens);
     expect(await numeros()).toEqual(avant);
-    expect((await seed(base, stockage)).telephonesRepares).toBe(0);
+
+    // A deactivated account is left as it is; the log names the church and the role only.
+    await base.membre.updateMany({
+      where: { egliseId: portoNovo.id, roles: { has: "ACCUEIL" } },
+      data: { actif: false },
+    });
+    expect(await seed(base, stockage)).toMatchObject({
+      comptesCrees: 0,
+      telephonesRepares: 0,
+      episodesSautes: [
+        { eglise: "demo-cotonou", raison: EPISODE_DEJA_PRESENT },
+        { eglise: "demo-porto-novo", raison: "accès désactivé dans cette église : accueil" },
+      ],
+    });
+    expect(await base.membre.count({ where: { egliseId: portoNovo.id, actif: false } })).toBe(1);
   }, 240_000);
 });
